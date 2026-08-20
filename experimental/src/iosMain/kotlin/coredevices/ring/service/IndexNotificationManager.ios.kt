@@ -73,7 +73,9 @@ actual class PlatformIndexNotificationManager {
                 UNNotificationAction.actionWithIdentifier(
                     identifier = "action-$index",
                     title = action.title,
-                    options = UNNotificationActionOptionForeground
+                    // A background action still wakes the app to run its deep link, it just
+                    // doesn't put it on screen.
+                    options = if (action.background) 0u else UNNotificationActionOptionForeground
                 )
             }
             val category = UNNotificationCategory.categoryWithIdentifier(

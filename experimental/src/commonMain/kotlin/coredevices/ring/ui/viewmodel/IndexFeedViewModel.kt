@@ -7,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import coredevices.indexai.data.entity.LocalRecording
 import coredevices.indexai.data.entity.RecordingEntryEntity
 import coredevices.indexai.data.entity.RecordingEntryStatus
-import coredevices.libindex.database.dao.RingTransferDao
 import coredevices.libindex.di.LibIndexCoroutineScope
 import coredevices.mcp.data.SemanticResult
 import coredevices.ring.data.entity.room.indexfeed.CachedItem
@@ -21,6 +20,7 @@ import coredevices.ring.service.indexfeed.DefaultListsBootstrap.Companion.LIST_N
 import coredevices.ring.service.indexfeed.DefaultListsBootstrap.Companion.LIST_TODOS_ID
 import coredevices.ring.service.indexfeed.DefaultListsBootstrap.Companion.SEED_TODOS
 import coredevices.ring.service.recordings.RecordingProcessingQueue
+import coredevices.ring.service.recordings.RecordingRetrier
 import coredevices.ring.ui.viewmodel.IndexFeedViewModel.Companion.STRIKE_THROUGH_MS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -33,7 +33,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlin.time.Clock
@@ -53,7 +52,7 @@ class IndexFeedViewModel(
     private val itemRepo: ItemRepository,
     listRepo: ListRepository,
     private val recordingQueue: RecordingProcessingQueue,
-    private val ringTransferDao: RingTransferDao,
+    private val recordingRetrier: RecordingRetrier,
     private val appScope: LibIndexCoroutineScope,
 ) : ViewModel() {
 
@@ -120,32 +119,8 @@ class IndexFeedViewModel(
         }
     }
 
-    /** Re-enqueue a recording whose transcription failed. Mirrors
-     *  [FullFeedViewModel.retryRecording] / RecordingDetailsViewModel — a
-     *  ring transfer retries from the original audio, otherwise we retry the
-     *  locally-stored file. */
-    fun retryRecording(recordingId: Long, entry: RecordingEntryEntity) {
-        viewModelScope.launch {
-            val transfer = withContext(Dispatchers.IO) {
-                ringTransferDao.getByRecordingId(recordingId).firstOrNull()
-            }
-            if (transfer != null) {
-                recordingQueue.retryRecording(
-                    transferId = transfer.id,
-                    buttonSequence = null,
-                    recordingId = recordingId,
-                    recordingEntryId = entry.id,
-                )
-            } else {
-                val fileId = entry.fileName ?: return@launch
-                recordingQueue.retryLocalRecording(
-                    fileId = fileId,
-                    buttonSequence = null,
-                    recordingId = recordingId,
-                    recordingEntryId = entry.id,
-                )
-            }
-        }
+    fun retryRecording(entry: RecordingEntryEntity) {
+        viewModelScope.launch { recordingRetrier.retry(entry) }
     }
 
     /** Flip an item's `done` flag. When the toggle goes from undone →

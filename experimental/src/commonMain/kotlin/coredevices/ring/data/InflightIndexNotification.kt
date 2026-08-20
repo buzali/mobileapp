@@ -45,13 +45,21 @@ sealed interface InflightIndexNotification {
     data class Error(
         override val id: Int,
         override val pressedTimestamp: IndexTimestamp,
-        val message: String
+        val message: String,
+        /** Set when the failure can be re-enqueued straight from the notification. */
+        val retryTarget: RetryTarget? = null
     ): InflightIndexNotification
     data class Discarded(
         override val id: Int,
         override val pressedTimestamp: IndexTimestamp
     ): InflightIndexNotification
 }
+
+/** The recording entry a failed notification can re-enqueue. */
+data class RetryTarget(
+    val recordingId: Long,
+    val recordingEntryId: Long
+)
 
 data class IndexTimestamp(
     val timestamp: Instant,

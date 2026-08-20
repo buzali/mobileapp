@@ -68,6 +68,7 @@ import coredevices.ring.service.RingPairing
 import coredevices.ring.service.RingSync
 import coredevices.ring.service.recordings.RecordingPreprocessor
 import coredevices.ring.service.recordings.RecordingProcessingQueue
+import coredevices.ring.service.recordings.RecordingRetrier
 import coredevices.ring.service.recordings.RecordingProcessor
 import coredevices.ring.service.recordings.button.RecordingOperationFactory
 import coredevices.ring.encryption.DocumentEncryptor
@@ -213,6 +214,7 @@ val experimentalModule = module {
     single { RecordingBackgroundScope(CoroutineScope(Dispatchers.IO + SupervisorJob())) }
     single { RecordingProcessingQueue(get(), get(), get(), get(), get(), get(), get(), get()) }
     singleOf(::RecordingOperationFactory)
+    singleOf(::RecordingRetrier)
     singleOf(::RealRecordingStorage) bind RecordingStorage::class
     singleOf(::DocumentEncryptor)
     singleOf(::EncryptionManager)

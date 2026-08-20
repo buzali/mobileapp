@@ -15,16 +15,12 @@ import coredevices.ring.agent.ContextualActionPredictor
 import coredevices.ring.agent.builtin_servlets.clock.setTimer
 import coredevices.ring.agent.integrations.UIEmailIntegration
 import coredevices.libindex.database.entity.RingTransfer
-import coredevices.libindex.database.dao.RingTransferDao
 import coredevices.libindex.database.repository.RingTransferRepository
 import coredevices.libindex.di.LibIndexCoroutineScope
-import coredevices.ring.service.recordings.RecordingProcessingQueue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
+import coredevices.ring.service.recordings.RecordingRetrier
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -37,8 +33,7 @@ class FeedViewModel(
     private val clipboard: Clipboard,
     private val uiMailIntegration: UIEmailIntegration,
     private val contextualActionPredictor: ContextualActionPredictor,
-    private val ringTransferDao: RingTransferDao,
-    private val recordingProcessingQueue: RecordingProcessingQueue,
+    private val recordingRetrier: RecordingRetrier,
     private val appScope: LibIndexCoroutineScope,
 ): ViewModel() {
     companion object {
@@ -134,26 +129,7 @@ class FeedViewModel(
         val entry = item.entry ?: return
         // appScope: the retry enqueue must land even if the user navigates
         // away before it commits.
-        appScope.launch {
-            val transfers = withContext(Dispatchers.IO) { ringTransferDao.getByRecordingId(item.id) }
-            val transfer = transfers.firstOrNull()
-            if (transfer != null) {
-                recordingProcessingQueue.retryRecording(
-                    transferId = transfer.id,
-                    buttonSequence = null,
-                    recordingId = item.id,
-                    recordingEntryId = entry.id,
-                )
-            } else {
-                val fileId = entry.fileName ?: return@launch
-                recordingProcessingQueue.retryLocalRecording(
-                    fileId = fileId,
-                    buttonSequence = null,
-                    recordingId = item.id,
-                    recordingEntryId = entry.id,
-                )
-            }
-        }
+        appScope.launch { recordingRetrier.retry(entry) }
     }
 }
 

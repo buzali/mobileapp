@@ -63,26 +63,38 @@ actual class PlatformIndexNotificationManager(
                     setContentIntent(pendingIntent)
                 }
                 notification.actions.forEach { act ->
-                    addAction(
-                        0,
-                        act.title,
-                        PendingIntentCompat.getActivity(
-                            context,
-                            0,
-                            Intent(context, Class.forName("coredevices.coreapp.MainActivity")).apply {
-                                data = act.deepLink.toUri()
-                                action = Intent.ACTION_VIEW
-                                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
-                            },
-                            PendingIntent.FLAG_UPDATE_CURRENT,
-                            false
-                        )
-                    )
+                    addAction(0, act.title, act.pendingIntent())
                 }
             }
             .build()
         notificationManager.notify(notification.id, notif)
     }
+
+    private fun NotificationAction.pendingIntent(): PendingIntent? =
+        if (background) {
+            PendingIntentCompat.getBroadcast(
+                context,
+                0,
+                Intent(context, IndexNotificationActionReceiver::class.java).apply {
+                    data = deepLink.toUri()
+                    action = IndexNotificationActionReceiver.ACTION_DEEP_LINK
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT,
+                false
+            )
+        } else {
+            PendingIntentCompat.getActivity(
+                context,
+                0,
+                Intent(context, Class.forName("coredevices.coreapp.MainActivity")).apply {
+                    data = deepLink.toUri()
+                    action = Intent.ACTION_VIEW
+                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT,
+                false
+            )
+        }
 
     actual fun cancel(notificationId: Int) {
         notificationManager.cancel(notificationId)

@@ -10,13 +10,12 @@ import coredevices.indexai.data.entity.LocalRecording
 import coredevices.indexai.data.entity.RecordingEntryEntity
 import coredevices.indexai.database.dao.ConversationMessageDao
 import coredevices.ring.database.Preferences
-import coredevices.libindex.database.dao.RingTransferDao
 import coredevices.ring.data.entity.room.indexfeed.CachedItem
 import coredevices.ring.data.entity.room.indexfeed.CachedList
 import coredevices.ring.database.room.repository.ItemRepository
 import coredevices.ring.database.room.repository.ListRepository
 import coredevices.ring.database.room.repository.RecordingRepository
-import coredevices.ring.service.recordings.RecordingProcessingQueue
+import coredevices.ring.service.recordings.RecordingRetrier
 import coredevices.ring.storage.RecordingStorage
 import coredevices.ring.util.AudioPlayer
 import coredevices.ring.util.PlaybackState
@@ -46,8 +45,7 @@ class RecordingDetailsViewModel(
     private val snackbarHostState: SnackbarHostState,
     private val uiContext: PlatformUiContext,
     private val prefs: Preferences,
-    private val recordingProcessingQueue: RecordingProcessingQueue,
-    private val ringTransferDao: RingTransferDao,
+    private val recordingRetrier: RecordingRetrier,
     private val itemRepo: ItemRepository,
     private val listRepo: ListRepository,
 ): ViewModel() {
@@ -245,25 +243,9 @@ class RecordingDetailsViewModel(
         viewModelScope.launch {
             val state = itemState.value as? ItemState.Loaded ?: return@launch
             val entry = state.entries.firstOrNull() ?: return@launch
-            val transfers = withContext(Dispatchers.IO) { ringTransferDao.getByRecordingId(recordingId) }
-            val transfer = transfers.firstOrNull()
-            if (transfer != null) {
-                recordingProcessingQueue.retryRecording(
-                    transferId = transfer.id,
-                    buttonSequence = null,
-                    recordingId = recordingId,
-                    recordingEntryId = entry.id,
-                )
-            } else {
-                val fileId = entry.fileName ?: return@launch
-                recordingProcessingQueue.retryLocalRecording(
-                    fileId = fileId,
-                    buttonSequence = null,
-                    recordingId = recordingId,
-                    recordingEntryId = entry.id,
-                )
+            if (recordingRetrier.retry(entry)) {
+                snackbarHostState.showSnackbar("Retrying...")
             }
-            snackbarHostState.showSnackbar("Retrying...")
         }
     }
 

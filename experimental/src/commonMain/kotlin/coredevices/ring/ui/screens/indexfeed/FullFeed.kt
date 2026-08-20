@@ -218,7 +218,7 @@ fun FullFeed(coreNav: CoreNav) {
                                 timestampRevealState = timestampRevealState,
                                 onOpenRecording = { coreNav.navigateTo(RingRoutes.RecordingDetails(entry.recording.id)) },
                                 onRetryRecording = { retryEntry ->
-                                    vm.retryRecording(entry.recording.id, retryEntry)
+                                    vm.retryRecording(retryEntry)
                                 },
                                 onOpenObject = { id -> coreNav.navigateTo(RingRoutes.ObjectDetails(id)) },
                             )

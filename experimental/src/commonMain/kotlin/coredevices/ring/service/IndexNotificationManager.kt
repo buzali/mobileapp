@@ -9,8 +9,10 @@ import coredevices.mcp.data.SemanticResult
 import coredevices.ring.data.IndexTimestamp
 import coredevices.ring.data.InflightIndexNotification
 import coredevices.ring.data.NoteShortcutType
+import coredevices.ring.data.RetryTarget
 import coredevices.libindex.database.entity.RingTransfer
 import coredevices.libindex.database.entity.RingTransferStatus
+import coredevices.ring.agent.RingDeepLinks
 import coredevices.ring.data.entity.room.TraceEventData
 import coredevices.ring.database.Preferences
 import coredevices.ring.database.room.repository.RecordingRepository
@@ -76,7 +78,9 @@ enum class IndexNotificationChannel {
 
 data class NotificationAction(
     val title: String,
-    val deepLink: String
+    val deepLink: String,
+    /** Handle the deep link without bringing the app to the foreground. */
+    val background: Boolean = false
 )
 
 sealed interface NotificationProgress {
@@ -159,7 +163,12 @@ class IndexNotificationManager(
                 return InflightIndexNotification.Error(notifId, timestamp, entry.error ?: "Agent processing error")
             }
             RecordingEntryStatus.transcription_error -> {
-                return InflightIndexNotification.Error(notifId, timestamp, "Unable to transcribe Index recording")
+                return InflightIndexNotification.Error(
+                    notifId,
+                    timestamp,
+                    "Unable to transcribe Index recording",
+                    RetryTarget(entry.recordingId, entry.id)
+                )
             }
             RecordingEntryStatus.completed -> {} // Continue to process
         }
@@ -440,7 +449,16 @@ class IndexNotificationManager(
                                     contentText = notification.message,
                                     inProgress = null,
                                     localOnly = false,
-                                    deepLink = DEEP_LINK_URI
+                                    deepLink = DEEP_LINK_URI,
+                                    actions = notification.retryTarget?.let {
+                                        listOf(
+                                            NotificationAction(
+                                                "Retry",
+                                                RingDeepLinks.retryRecording(it),
+                                                background = true
+                                            )
+                                        )
+                                    } ?: emptyList()
                                 )
                             }
                         }
@@ -462,11 +480,16 @@ class IndexNotificationManager(
                             mapMutex.withLock { inflightNotifications[transfer.id]?.id }?.let { platformIndexNotificationManager.cancel(it) }
                         }
 
-                        if (
-                            notification is InflightIndexNotification.AgentComplete ||
-                            notification is InflightIndexNotification.Error ||
-                            notification is InflightIndexNotification.Discarded
-                        ) {
+                        val terminal = when (notification) {
+                            is InflightIndexNotification.AgentComplete,
+                            is InflightIndexNotification.Discarded -> true
+                            // A retryable error stays live: the transfer is never re-emitted by
+                            // startNotificationProcessingJob, so cancelling here would leave the
+                            // retry with no notification to report into.
+                            is InflightIndexNotification.Error -> notification.retryTarget == null
+                            else -> false
+                        }
+                        if (terminal) {
                             mapMutex.withLock { inflightNotificationJobs.remove(id) }?.cancel("Notification complete")
                         }
                     }.onCompletion {

@@ -8,6 +8,7 @@ import coredevices.ring.agent.builtin_servlets.reminders.ReminderIntegrationFact
 import coredevices.ring.agent.builtin_servlets.reminders.ReminderProvider
 import coredevices.ring.agent.integrations.UIEmailIntegration
 import coredevices.ring.database.room.repository.RecordingRepository
+import coredevices.ring.service.recordings.RecordingRetrier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -17,7 +18,8 @@ class ShortcutActionHandler(
     private val uiEmailIntegration: UIEmailIntegration,
     private val recordingRepository: RecordingRepository,
     private val noteIntegrationFactory: NoteIntegrationFactory,
-    private val reminderIntegrationFactory: ReminderIntegrationFactory
+    private val reminderIntegrationFactory: ReminderIntegrationFactory,
+    private val recordingRetrier: RecordingRetrier
 ) {
     private val scope = CoroutineScope(Dispatchers.Default)
     companion object {
@@ -25,7 +27,7 @@ class ShortcutActionHandler(
     }
     fun handleDeepLink(uri: Uri): Boolean {
         logger.d { "Received deep link: $uri" }
-        if (uri.scheme == "pebblecore" && uri.host == "index-link") {
+        if (RingDeepLinks.isRingLink(uri)) {
             when (uri.pathSegments.firstOrNull()) {
                 "send-to-me" -> {
                     val recordingId = uri.getQueryParameter("recordingId")?.toLongOrNull() ?: return false
@@ -71,6 +73,19 @@ class ShortcutActionHandler(
                             )
                         } catch (e: Exception) {
                             logger.e(e) { "Failed to send recording $recordingId to reminder provider $provider" }
+                        }
+                    }
+                    return true
+                }
+                RingDeepLinks.PATH_RETRY_RECORDING -> {
+                    val target = RingDeepLinks.parseRetryRecording(uri) ?: return false
+                    scope.launch {
+                        try {
+                            if (!recordingRetrier.retry(target.recordingId, target.recordingEntryId)) {
+                                logger.d { "Nothing to retry for $target" }
+                            }
+                        } catch (e: Exception) {
+                            logger.e(e) { "Failed to retry recording ${target.recordingId}" }
                         }
                     }
                     return true

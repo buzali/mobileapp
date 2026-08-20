@@ -15,10 +15,8 @@ import coredevices.ring.database.room.repository.ItemRepository
 import coredevices.ring.database.room.repository.ListRepository
 import coredevices.ring.database.room.repository.RecordingRepository
 import coredevices.ring.service.recordings.RecordingProcessingQueue
-import coredevices.libindex.database.dao.RingTransferDao
+import coredevices.ring.service.recordings.RecordingRetrier
 import coredevices.libindex.di.LibIndexCoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +25,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -46,8 +43,8 @@ class FullFeedViewModel(
     recordingRepo: RecordingRepository,
     itemRepo: ItemRepository,
     listRepo: ListRepository,
-    private val ringTransferDao: RingTransferDao,
     private val recordingQueue: RecordingProcessingQueue,
+    private val recordingRetrier: RecordingRetrier,
     private val appScope: LibIndexCoroutineScope,
 ) : ViewModel() {
 
@@ -86,28 +83,8 @@ class FullFeedViewModel(
         }
     }
 
-    fun retryRecording(recordingId: Long, entry: RecordingEntryEntity) {
-        appScope.launch {
-            val transfer = withContext(Dispatchers.IO) {
-                ringTransferDao.getByRecordingId(recordingId).firstOrNull()
-            }
-            if (transfer != null) {
-                recordingQueue.retryRecording(
-                    transferId = transfer.id,
-                    buttonSequence = null,
-                    recordingId = recordingId,
-                    recordingEntryId = entry.id,
-                )
-            } else {
-                val fileId = entry.fileName ?: return@launch
-                recordingQueue.retryLocalRecording(
-                    fileId = fileId,
-                    buttonSequence = null,
-                    recordingId = recordingId,
-                    recordingEntryId = entry.id,
-                )
-            }
-        }
+    fun retryRecording(entry: RecordingEntryEntity) {
+        appScope.launch { recordingRetrier.retry(entry) }
     }
 
     private data class Inputs(
